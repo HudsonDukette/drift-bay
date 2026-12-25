@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=630, initial-scale=1">
+  <title>Drift Bay cover</title>
+  <style>
+    html, body { margin: 0; padding: 0; background: #040a14; overflow: hidden; }
+    canvas { display: block; width: 630px; height: 500px; }
+  </style>
+</head>
+<body>
+  <canvas id="cover" width="630" height="500"></canvas>
+  <script src="../core.js"></script>
+  <script src="../paint.js"></script>
+  <script src="../world.js"></script>
+  <script src="cover.js"></script>
+  <script>
+    window.drawCover(document.getElementById("cover"));
+  </script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+{
+  "name": "drift-bay",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Drift Bay - a zero-gravity cargo docking browser game.",
+  "scripts": {
+    "test": "node tools/test.mjs",
+    "capture": "node tools/capture.mjs",
+    "package": "python3 tools/package.py",
+    "check:levels": "node tools/autopilot.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.66.1"
+  }
+}

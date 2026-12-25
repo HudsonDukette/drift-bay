@@ -35,6 +35,8 @@ jobs:
           node --check tools/test.mjs
           git add -A tools/test.mjs .parts
           if ! git diff --cached --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git commit -m "Add headless browser test suite"
             git push origin HEAD:main
           fi

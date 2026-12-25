@@ -1,0 +1,58 @@
+name: Build downloadable assets
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/build-assets.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  assets:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install development dependencies
+        run: npm ci
+
+      - name: Install headless Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Assemble test suite
+        run: |
+          cat .parts/test-01.txt .parts/test-02.txt > tools/test.mjs
+          rm -rf .parts
+          node --check tools/test.mjs
+          git add -A tools/test.mjs .parts
+          if ! git diff --cached --quiet; then
+            git commit -m "Add headless browser test suite"
+            git push origin HEAD:main
+          fi
+
+      - name: Render cover and gameplay screenshots
+        run: npm run capture
+
+      - name: Package playable files
+        run: npm run package
+
+      - name: Commit generated assets
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add cover.png screenshots dist/drift-bay.zip
+          if git diff --cached --quiet; then
+            echo "No asset changes to commit."
+          else
+            git commit -m "Add generated cover, gameplay screenshots, and download zip"
+            git push origin HEAD:main
+          fi

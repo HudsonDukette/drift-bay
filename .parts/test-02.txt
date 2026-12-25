@@ -1,0 +1,354 @@
+  };
+  // Live clean dock in time gives three stars.
+  run = DB.createRun(lvl, { seed: 5 });
+  run.time = lvl.par[0] - 2;
+  run.pod.x = d.x; run.pod.y = d.y; run.pod.vx = 0; run.pod.vy = 0;
+  ev = DB.stepRun(run, dt, {}, lvl);
+  out.liveStars = run.stars;
+
+  // Brake charge limits braking and recovers when released.
+  run = DB.createRun(lvl, { seed: 5 });
+  run.pod.x = 640; run.pod.y = 400; run.pod.vx = 80; run.pod.vy = 0;
+  const startBrake = run.brake;
+  for (let i = 0; i < 60; i++) DB.stepRun(run, dt, { brake: true }, lvl);
+  const afterBrake = { brake: run.brake, speed: Math.hypot(run.pod.vx, run.pod.vy) };
+  for (let i = 0; i < 180; i++) DB.stepRun(run, dt, {}, lvl);
+  out.brake = { startBrake, afterBrake, recovered: run.brake };
+  return out;
+});
+check(
+  "Dock latch triggers inside the ring at or under the speed limit",
+  core.latch.status === "docked" && core.latch.events.includes("dock") && core.edge.status === "docked" && core.outside.status === "running",
+  `centre status=${core.latch.status}, speed=${core.latch.speed.toFixed(1)} <= limit ${core.stars.par ? 60 : "?"}; edge latchR=${core.edge.latchR} (ringR ${core.edge.ringR}); outside status=${core.outside.status}`
+);
+check(
+  "A fast arrival does not latch",
+  core.fast.status === "running" && !core.fast.events.includes("dock") && core.fast.tooFast === true && core.fastEdge.status === "running",
+  `limit+20 status=${core.fast.status}, tooFast=${core.fast.tooFast}; limit+0.05 status=${core.fastEdge.status}`
+);
+check(
+  "A wall hit costs one hull pip and invulnerability prevents an instant second pip",
+  core.wall.hull === 2 && core.wall.hits === 1 && core.wall.events.includes("hit") && core.wallInvuln.hull === 2,
+  `hull 3 -> ${core.wall.hull}, hits=${core.wall.hits}, immediate repeat hull=${core.wallInvuln.hull}`
+);
+check(
+  "Floating tank hit costs one hull pip and three hits crash the pod",
+  core.tank.hull === 2 && core.tank.events.includes("hit") && core.crash.hull === 0 && core.crash.status === "crashed" && core.crash.events.includes("crash"),
+  `tank hull -> ${core.tank.hull}; wall x3 status=${core.crash.status}`
+);
+check(
+  "Stars: 3 for a fast clean dock, 2 for slower or one hit, 1 for slow or heavier damage",
+  core.stars.fastClean === 3 && core.stars.onParClean === 3 && core.stars.slowClean === 2 && core.stars.fastHit === 2 && core.stars.mediumOneHit === 2 && core.stars.slowCleanThree === 2 && core.stars.slowHit === 1 && core.stars.twoHits === 1 && core.liveStars === 3,
+  `fast clean=${core.stars.fastClean}, slower clean=${core.stars.slowClean}, fast hit=${core.stars.fastHit}, slow hit=${core.stars.slowHit}, two hits=${core.stars.twoHits}, live=${core.liveStars}`
+);
+check(
+  "Brake charge drains while braking, limits braking, and recovers after release",
+  core.brake.afterBrake.brake < core.brake.startBrake - 5 && core.brake.afterBrake.speed < 80 && core.brake.recovered > core.brake.afterBrake.brake,
+  `charge ${core.brake.startBrake} -> ${core.brake.afterBrake.brake.toFixed(1)} -> ${core.brake.recovered.toFixed(1)}, speed 80 -> ${core.brake.afterBrake.speed.toFixed(1)}`
+);
+
+// 6. Fixed timestep check.
+const stepInfo = await page.evaluate(async () => {
+  const DB = window.DriftBay;
+  DB.startLevel(0);
+  const t0 = DB.app.run.time;
+  await new Promise((resolve) => setTimeout(resolve, 140));
+  const t1 = DB.app.run.time;
+  const steps = (t1 - t0) / DB.FIXED_DT;
+  return { dt: DB.FIXED_DT, t0, t1, off: Math.abs(steps - Math.round(steps)), steps: Math.round(steps) };
+});
+check("Physics advances in fixed 1/120 s steps", stepInfo.dt === 1 / 120 && stepInfo.off < 1e-6 && stepInfo.steps >= 3, `${stepInfo.steps} steps in 140 ms, integer error ${stepInfo.off.toExponential(1)}`);
+
+// 7. Mouse-only controls.
+await page.evaluate(() => window.DriftBay.startLevel(0));
+await nextFrame(page);
+const geom = await page.evaluate(() => {
+  const DB = window.DriftBay;
+  const r = document.getElementById("game").getBoundingClientRect();
+  return { left: r.left, top: r.top, width: r.width, height: r.height, pod: { x: DB.app.run.pod.x, y: DB.app.run.pod.y }, brake0: DB.app.run.brake };
+});
+const toClient = (lx, ly) => ({ x: geom.left + (lx * geom.width) / 1280, y: geom.top + (ly * geom.height) / 720 });
+let pt = toClient(geom.pod.x + 150, geom.pod.y);
+await page.mouse.move(pt.x, pt.y);
+await page.mouse.down();
+await page.waitForTimeout(650);
+const mouseThrust = await page.evaluate(() => { const r = window.DriftBay.app.run; return { x: r.pod.x, vx: r.pod.vx, mode: window.DriftBay.app.pointer.mode }; });
+await page.mouse.up();
+const speedBeforeBrake = await page.evaluate(() => Math.hypot(window.DriftBay.app.run.pod.vx, window.DriftBay.app.run.pod.vy));
+pt = toClient(1122 + 56, 624 + 24);
+await page.mouse.move(pt.x, pt.y);
+await page.mouse.down();
+await page.waitForTimeout(550);
+const mouseBrake = await page.evaluate(() => { const DB = window.DriftBay; const r = DB.app.run; return { brake: r.brake, speed: Math.hypot(r.pod.vx, r.pod.vy), mode: DB.app.pointer.mode }; });
+await page.mouse.up();
+pt = toClient(1176 + 18, 18 + 18);
+await page.mouse.move(pt.x, pt.y);
+await page.mouse.click(pt.x, pt.y);
+await page.waitForTimeout(80);
+const mousePause = await page.evaluate(() => ({ phase: window.DriftBay.app.phase }));
+const resumeCenter = await page.evaluate(() => {
+  const DB = window.DriftBay;
+  const b = DB.getButtons().find((x) => x.id === "resume").rect;
+  const r = document.getElementById("game").getBoundingClientRect();
+  return { x: r.left + ((b.x + b.w / 2) * r.width) / 1280, y: r.top + ((b.y + b.h / 2) * r.height) / 720 };
+});
+await page.mouse.click(resumeCenter.x, resumeCenter.y);
+await page.waitForTimeout(80);
+const mouseResume = await page.evaluate(() => ({ phase: window.DriftBay.app.phase }));
+check(
+  "Mouse-only: hold to thrust toward the pointer, hold BRAKE to slow, pause and resume with clicks",
+  mouseThrust.mode === "thrust" && mouseThrust.vx > 5 && mouseThrust.x > geom.pod.x + 1 && mouseBrake.mode === "brake" && mouseBrake.brake < geom.brake0 - 5 && mouseBrake.speed < speedBeforeBrake && mousePause.phase === "paused" && mouseResume.phase === "playing",
+  `vx=${mouseThrust.vx.toFixed(1)}, brake charge=${mouseBrake.brake.toFixed(1)}, speed ${speedBeforeBrake.toFixed(1)} -> ${mouseBrake.speed.toFixed(1)}, pause=${mousePause.phase}, resume=${mouseResume.phase}`
+);
+
+// 8. Keyboard controls.
+const kbStart = await page.evaluate(() => { const DB = window.DriftBay; DB.startLevel(0); return { x: DB.app.run.pod.x, brake: DB.app.run.brake }; });
+await nextFrame(page);
+await page.keyboard.down("ArrowRight");
+await page.waitForTimeout(600);
+await page.keyboard.up("ArrowRight");
+const kbThrust = await page.evaluate(() => { const r = window.DriftBay.app.run; return { x: r.pod.x, vx: r.pod.vx }; });
+await page.keyboard.down("Space");
+await page.waitForTimeout(450);
+const kbBrake = await page.evaluate(() => { const r = window.DriftBay.app.run; return { brake: r.brake, speed: Math.hypot(r.pod.vx, r.pod.vy) }; });
+await page.keyboard.up("Space");
+await page.keyboard.press("Escape");
+await page.waitForTimeout(70);
+const kbPaused = await page.evaluate(() => window.DriftBay.app.phase);
+await page.keyboard.press("Escape");
+await page.waitForTimeout(70);
+const kbResumed = await page.evaluate(() => window.DriftBay.app.phase);
+check(
+  "Keyboard: arrow thrust, Space brake and Escape pause/resume work",
+  kbThrust.vx > 5 && kbThrust.x > kbStart.x + 1 && kbBrake.brake < kbStart.brake - 5 && kbPaused === "paused" && kbResumed === "playing",
+  `vx=${kbThrust.vx.toFixed(1)}, brake charge=${kbBrake.brake.toFixed(1)}, pause=${kbPaused}, resume=${kbResumed}`
+);
+
+// 9. Touch-only path (synthetic touch pointer events on the real canvas).
+const touchResult = await page.evaluate(async () => {
+  const DB = window.DriftBay;
+  const canvas = document.getElementById("game");
+  function fire(type, lx, ly, id, buttons) {
+    const r = canvas.getBoundingClientRect();
+    const e = new PointerEvent(type, {
+      pointerId: id, pointerType: "touch", isPrimary: true, button: 0, buttons,
+      clientX: r.left + (lx * r.width) / 1280, clientY: r.top + (ly * r.height) / 720,
+      bubbles: true, cancelable: true
+    });
+    canvas.dispatchEvent(e);
+  }
+  DB.startLevel(0);
+  await new Promise((res) => requestAnimationFrame(res));
+  const pod = DB.app.run.pod;
+  const startX = pod.x;
+  fire("pointerdown", pod.x + 150, pod.y, 41, 1);
+  await new Promise((res) => setTimeout(res, 550));
+  const thrust = { x: DB.app.run.pod.x, vx: DB.app.run.pod.vx, mode: DB.app.pointer.mode };
+  fire("pointerup", pod.x + 150, pod.y, 41, 0);
+  await new Promise((res) => setTimeout(res, 60));
+  const released = { mode: DB.app.pointer.mode, down: DB.app.pointer.down };
+  DB.startLevel(0);
+  await new Promise((res) => requestAnimationFrame(res));
+  const brake0 = DB.app.run.brake;
+  fire("pointerdown", 1178, 648, 42, 1);
+  const brakeMode = DB.app.pointer.mode;
+  DB.app.run.pod.vx = 70;
+  await new Promise((res) => setTimeout(res, 350));
+  const brake = { charge: DB.app.run.brake, speed: Math.hypot(DB.app.run.pod.vx, DB.app.run.pod.vy) };
+  fire("pointerup", 1178, 648, 42, 0);
+  return { startX, thrust, released, brakeMode, brake0, brake };
+});
+check(
+  "Touch-only: hold anywhere to thrust and hold the on-screen BRAKE button to slow",
+  touchResult.thrust.mode === "thrust" && touchResult.thrust.vx > 4 && touchResult.thrust.x > touchResult.startX + 1 && touchResult.released.mode === null && touchResult.brakeMode === "brake" && touchResult.brake.charge < touchResult.brake0 - 3 && touchResult.brake.speed < 70,
+  `vx=${touchResult.thrust.vx.toFixed(1)}, mode=${touchResult.thrust.mode}; brake charge ${touchResult.brake0} -> ${touchResult.brake.charge.toFixed(1)}, speed 70 -> ${touchResult.brake.speed.toFixed(1)}`
+);
+
+// 10. Responsive fit at several window sizes.
+const sizes = [[1280, 720], [1920, 1080], [1024, 768], [800, 600], [390, 844], [844, 390]];
+const fitFails = [];
+for (const [w, h] of sizes) {
+  await page.setViewportSize({ width: w, height: h });
+  await page.waitForTimeout(50);
+  const fit = await page.evaluate(() => {
+    const c = document.getElementById("game");
+    const r = c.getBoundingClientRect();
+    return { w: r.width, h: r.height, left: r.left, top: r.top, iw: innerWidth, ih: innerHeight, canvasW: c.width, canvasH: c.height };
+  });
+  const ok = Math.abs(fit.w / fit.h - 16 / 9) < 0.02 && fit.w <= fit.iw + 1 && fit.h <= fit.ih + 1 && fit.left >= -1 && fit.top >= -1 && fit.canvasW === 1280 && fit.canvasH === 720 && (Math.abs(fit.w - fit.iw) < 2 || Math.abs(fit.h - fit.ih) < 2);
+  if (!ok) fitFails.push(`${w}x${h}: got ${fit.w.toFixed(0)}x${fit.h.toFixed(0)}`);
+}
+await page.setViewportSize({ width: 1280, height: 720 });
+check("Canvas keeps a 16:9 fit inside the window at six desktop and mobile sizes", fitFails.length === 0, fitFails.join("; ") || sizes.map((s) => s.join("x")).join(", "));
+
+// 11. Best time, stars and unlock persistence (fresh context).
+const contextB = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+const B = await newGamePage(contextB);
+const pB = B.page;
+await pB.evaluate(() => window.DriftBay.startLevel(0));
+await nextFrame(pB);
+const firstStart = await pB.evaluate(() => {
+  const DB = window.DriftBay;
+  const r = DB.app.run;
+  r.time = 12.3;
+  const d = r.level.dock;
+  r.pod.x = d.x; r.pod.y = d.y; r.pod.vx = 0; r.pod.vy = 0;
+  return { t: r.time };
+});
+await pB.waitForFunction(() => window.DriftBay.app.phase === "win");
+const saved = await pB.evaluate(() => {
+  const DB = window.DriftBay;
+  const raw = JSON.parse(localStorage.getItem(DB.STORE_KEY));
+  return { best: raw.best["1"], unlocked: raw.unlocked, progress: DB.app.progress.best["1"], phase: DB.app.phase, buttons: DB.getButtons().map((b) => b.label) };
+});
+check(
+  "Docking under the limit saves best time, best stars and unlocks the next level",
+  saved.best && saved.best.time >= 12.3 && saved.best.time < 12.6 && saved.best.stars === 3 && saved.unlocked === 2 && saved.phase === "win" && saved.buttons.includes("NEXT BAY"),
+  `best=${saved.best ? saved.best.time.toFixed(2) + "s, " + saved.best.stars + " stars" : "missing"}, unlocked=${saved.unlocked}, stored in localStorage`
+);
+const savedTime = saved.best.time;
+await pB.reload();
+await pB.waitForFunction(() => window.DriftBay && window.DriftBay.app && window.DriftBay.LEVELS && window.DriftBay.LEVELS.length === 25);
+await pB.waitForTimeout(80);
+const reloaded = await pB.evaluate(() => {
+  const DB = window.DriftBay;
+  const b = DB.getButtons();
+  return { best: DB.app.progress.best["1"], unlocked: DB.app.progress.unlocked, start: b.find((x) => x.id === "start").label, level2: b.find((x) => x.id === "start") ? DB.getButtons().length : 0 };
+});
+check(
+  "Best time, stars and unlock survive a page reload",
+  reloaded.best && reloaded.best.time === savedTime && reloaded.best.stars === 3 && reloaded.unlocked === 2 && reloaded.start === "CONTINUE // LV 02",
+  `best=${reloaded.best ? reloaded.best.time.toFixed(2) + "s" : "missing"}, start button="${reloaded.start}"`
+);
+await pB.evaluate(() => window.DriftBay.startLevel(0));
+await nextFrame(pB);
+await pB.evaluate(() => {
+  const DB = window.DriftBay;
+  const r = DB.app.run;
+  r.time = 18.5;
+  const d = r.level.dock;
+  r.pod.x = d.x; r.pod.y = d.y; r.pod.vx = 0; r.pod.vy = 0;
+});
+await pB.waitForFunction(() => window.DriftBay.app.phase === "win");
+const slower = await pB.evaluate(() => JSON.parse(localStorage.getItem(window.DriftBay.STORE_KEY)).best["1"]);
+check("A slower later run does not replace the saved best time", slower.time === savedTime && slower.stars === 3, `best stays ${slower.time.toFixed(2)}s after an 18.5s run`);
+
+// 12. Mute persistence (same fresh context B after reload).
+await pB.reload();
+await pB.waitForFunction(() => window.DriftBay && window.DriftBay.app && window.DriftBay.LEVELS.length === 25);
+await pB.waitForTimeout(80);
+const muteClick = await pB.evaluate(() => {
+  const r = document.getElementById("game").getBoundingClientRect();
+  const b = window.DriftBay.UIRects.mute;
+  return { x: r.left + ((b.x + b.w / 2) * r.width) / 1280, y: r.top + ((b.y + b.h / 2) * r.height) / 720 };
+});
+await pB.mouse.click(muteClick.x, muteClick.y);
+await pB.waitForTimeout(80);
+const mutedNow = await pB.evaluate(() => ({ muted: window.DriftBay.app.progress.muted, stored: JSON.parse(localStorage.getItem(window.DriftBay.STORE_KEY)).muted }));
+await pB.reload();
+await pB.waitForFunction(() => window.DriftBay && window.DriftBay.app && window.DriftBay.LEVELS.length === 25);
+await pB.waitForTimeout(80);
+const mutedAfter = await pB.evaluate(() => ({ muted: window.DriftBay.app.progress.muted, stored: JSON.parse(localStorage.getItem(window.DriftBay.STORE_KEY)).muted, icon: window.DriftBay.getButtons().find((b) => b.id === "mute").icon }));
+check("Mute button persists across reloads", mutedNow.muted === true && mutedNow.stored === true && mutedAfter.muted === true && mutedAfter.stored === true && mutedAfter.icon === "muted", `now=${mutedNow.muted}, after reload=${mutedAfter.muted}, icon=${mutedAfter.icon}`);
+await contextB.close();
+
+// 13. Level 25 -> endless (fresh context).
+const contextC = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+const C = await newGamePage(contextC);
+const pC = C.page;
+const locked = await pC.evaluate(() => {
+  const DB = window.DriftBay;
+  const btn = DB.getButtons().find((b) => b.id === "endless");
+  const started = DB.startEndless();
+  return { disabled: btn.disabled, started, phase: DB.app.phase };
+});
+check("Endless is locked until level 25 is cleared", locked.disabled === true && locked.started === false && locked.phase === "menu", `button disabled=${locked.disabled}, direct start accepted=${locked.started}`);
+await pC.evaluate(() => window.DriftBay.startLevel(24));
+await nextFrame(pC);
+await pC.evaluate(() => {
+  const DB = window.DriftBay;
+  const r = DB.app.run;
+  r.time = r.level.par[0] - 6;
+  const d = r.level.dock;
+  r.pod.x = d.x; r.pod.y = d.y; r.pod.vx = 0; r.pod.vy = 0;
+});
+await pC.waitForFunction(() => window.DriftBay.app.phase === "win");
+const win25 = await pC.evaluate(() => {
+  const DB = window.DriftBay;
+  const next = DB.getButtons().find((b) => b.id === "next");
+  return { unlocked: DB.app.progress.endlessUnlocked, nextLabel: next ? next.label : "", best: DB.app.progress.best["25"] };
+});
+check("Clearing level 25 unlocks endless and changes the Next button to ENTER ENDLESS", win25.unlocked === true && win25.nextLabel === "ENTER ENDLESS" && !!win25.best, `unlocked=${win25.unlocked}, button="${win25.nextLabel}"`);
+const nextPoint = await pC.evaluate(() => {
+  const DB = window.DriftBay;
+  const b = DB.getButtons().find((x) => x.id === "next").rect;
+  const r = document.getElementById("game").getBoundingClientRect();
+  return { x: r.left + ((b.x + b.w / 2) * r.width) / 1280, y: r.top + ((b.y + b.h / 2) * r.height) / 720 };
+});
+await pC.mouse.click(nextPoint.x, nextPoint.y);
+await pC.waitForFunction(() => window.DriftBay.app.phase === "playing" && window.DriftBay.app.run && window.DriftBay.app.run.mode === "endless");
+const endlessStart = await pC.evaluate(() => {
+  const DB = window.DriftBay;
+  const r = DB.app.run;
+  return { phase: DB.app.phase, mode: r.mode, levelId: r.levelId, score: r.score, status: r.status, seed: r.level.seed, obstacles: r.obstacles.length, hud: DB.getButtons().map((b) => b.id) };
+});
+check(
+  "Endless mode starts after level 25 with a generated bay",
+  endlessStart.phase === "playing" && endlessStart.mode === "endless" && endlessStart.levelId === 0 && endlessStart.score === 0 && endlessStart.status === "running" && endlessStart.obstacles >= 3 && endlessStart.hud.includes("brake"),
+  `mode=${endlessStart.mode}, bay obstacles=${endlessStart.obstacles}, score=${endlessStart.score}`
+);
+const prevSeed = endlessStart.seed;
+await pC.evaluate(() => {
+  const DB = window.DriftBay;
+  const r = DB.app.run;
+  const d = r.level.dock;
+  r.pod.x = d.x; r.pod.y = d.y; r.pod.vx = 0; r.pod.vy = 0;
+});
+await pC.waitForFunction(() => window.DriftBay.app.run.status === "docked" && window.DriftBay.app.run.score === 1);
+const endlessDock = await pC.evaluate(() => {
+  const DB = window.DriftBay;
+  return { score: DB.app.run.score, best: DB.app.progress.endlessBest, stored: JSON.parse(localStorage.getItem(DB.STORE_KEY)).endlessBest };
+});
+await pC.waitForFunction((seed) => {
+  const DB = window.DriftBay;
+  const r = DB.app.run;
+  return r && r.status === "running" && r.score === 1 && r.level.seed !== seed;
+}, prevSeed, { timeout: 4000 });
+const endlessNext = await pC.evaluate(() => {
+  const DB = window.DriftBay;
+  const r = DB.app.run;
+  return { phase: DB.app.phase, score: r.score, hull: r.hull, status: r.status, obstacles: r.obstacles.length, seed: r.level.seed };
+});
+check(
+  "An endless dock adds a point, saves the best score and spawns a new bay",
+  endlessDock.score === 1 && endlessDock.best === 1 && endlessDock.stored === 1 && endlessNext.phase === "playing" && endlessNext.score === 1 && endlessNext.status === "running" && endlessNext.seed !== prevSeed && endlessNext.obstacles >= 3,
+  `score=${endlessDock.score}, best=${endlessDock.best}, next bay obstacles=${endlessNext.obstacles}, hull=${endlessNext.hull}`
+);
+await pC.evaluate(() => {
+  const DB = window.DriftBay;
+  const r = DB.app.run;
+  r.hull = 1; r.hitCooldown = 0;
+  r.pod.x = DB.BAY.x + DB.POD_RADIUS + 3; r.pod.y = 400; r.pod.vx = -60; r.pod.vy = 0;
+});
+await pC.waitForFunction(() => window.DriftBay.app.phase === "gameover", null, { timeout: 2500 });
+const over = await pC.evaluate(() => {
+  const DB = window.DriftBay;
+  return { phase: DB.app.phase, score: DB.app.run.score, best: DB.app.progress.endlessBest, stored: JSON.parse(localStorage.getItem(DB.STORE_KEY)).endlessBest, buttons: DB.getButtons().map((b) => b.id) };
+});
+check("An endless run ends on a crash and keeps the best score", over.phase === "gameover" && over.score === 1 && over.best === 1 && over.stored === 1 && over.buttons.includes("again") && over.buttons.includes("menu"), `phase=${over.phase}, score=${over.score}, best=${over.best}, buttons=${over.buttons.join("/")}`);
+await contextC.close();
+
+// 14. Errors.
+check("No page errors or console errors occurred during the browser run", allErrors.length === 0, allErrors.slice(0, 3).join("; ") || `${A.errors.length + B.errors.length + C.errors.length} errors`);
+
+await contextA.close();
+await browser.close();
+
+const failed = results.filter((r) => !r.pass);
+console.log(`\n${results.length - failed.length} passed, ${failed.length} failed, ${results.length} total`);
+if (failed.length) {
+  console.log("Failed checks:");
+  for (const f of failed) console.log(`- ${f.name}: ${f.detail}`);
+}
+console.log("Coverage note: this suite covers the rules, storage, input handlers, responsive fit and draw loop in headless Chromium from file://. It does not measure real display FPS or listen to audio output on physical hardware.");
+process.exit(failed.length ? 1 : 0);

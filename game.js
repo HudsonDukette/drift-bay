@@ -601,6 +601,10 @@
     if (document.hidden && app.phase === "playing") pauseGame();
   }
 
+  function onWindowBlur() {
+    if (app.phase === "playing") pauseGame();
+  }
+
   function init() {
     canvas = document.getElementById("game");
     if (!canvas) return;
@@ -617,11 +621,13 @@
     root.addEventListener("keydown", onKeyDown);
     root.addEventListener("keyup", onKeyUp);
     root.addEventListener("blur", resetInput);
+    root.addEventListener("blur", onWindowBlur);
     document.addEventListener("visibilitychange", onVisibility);
 
     if (!raf) raf = root.requestAnimationFrame(frame);
   }
 
+  DB.version = "1.1.0";
   DB.app = app;
   DB.getButtons = getButtons;
   DB.startLevel = startLevel;

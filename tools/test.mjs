@@ -421,11 +421,12 @@ check(
 const kbStart = await page.evaluate(() => { const DB = window.DriftBay; DB.startLevel(0); return { x: DB.app.run.pod.x, brake: DB.app.run.brake }; });
 await nextFrame(page);
 await page.keyboard.down("ArrowRight");
-await page.waitForTimeout(600);
+// Wait for real speed so the brake has enough distance to drain charge measurably.
+await page.waitForFunction(() => window.DriftBay.app.run && window.DriftBay.app.run.pod.vx > 15, null, { timeout: 3000 }).catch(() => {});
 await page.keyboard.up("ArrowRight");
 const kbThrust = await page.evaluate(() => { const r = window.DriftBay.app.run; return { x: r.pod.x, vx: r.pod.vx }; });
 await page.keyboard.down("Space");
-await page.waitForTimeout(450);
+await page.waitForFunction((start) => window.DriftBay.app.run.brake < start - 5, kbStart.brake, { timeout: 2000 }).catch(() => {});
 const kbBrake = await page.evaluate(() => { const r = window.DriftBay.app.run; return { brake: r.brake, speed: Math.hypot(r.pod.vx, r.pod.vy) }; });
 await page.keyboard.up("Space");
 await page.keyboard.press("Escape");
@@ -438,6 +439,22 @@ check(
   "Keyboard: arrow thrust, Space brake and Escape pause/resume work",
   kbThrust.vx > 5 && kbThrust.x > kbStart.x + 1 && kbBrake.brake < kbStart.brake - 5 && kbPaused === "paused" && kbResumed === "playing",
   `vx=${kbThrust.vx.toFixed(1)}, brake charge=${kbBrake.brake.toFixed(1)}, pause=${kbPaused}, resume=${kbResumed}`
+);
+
+// 8b. Losing window focus pauses a running bay.
+await page.evaluate(() => window.DriftBay.startLevel(0));
+await nextFrame(page);
+const blurBefore = await page.evaluate(() => {
+  const DB = window.DriftBay;
+  window.dispatchEvent(new Event("blur"));
+  return { phase: DB.app.phase, time: DB.app.run.time };
+});
+await page.waitForTimeout(200);
+const blurAfter = await page.evaluate(() => ({ phase: window.DriftBay.app.phase, time: window.DriftBay.app.run.time }));
+check(
+  "The run pauses when the window loses focus",
+  blurBefore.phase === "paused" && blurAfter.phase === "paused" && blurAfter.time === blurBefore.time,
+  `phase=${blurBefore.phase} after blur, run time frozen at ${blurAfter.time.toFixed(2)}s`
 );
 
 // 9. Touch-only path (synthetic touch pointer events on the real canvas).

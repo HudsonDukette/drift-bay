@@ -2,7 +2,8 @@
 
 A small zero-gravity cargo docking game for the browser. Pilot a cargo pod across an orbital bay, line up with the dock ring, and arrive under the speed limit without touching walls, girders, tanks, or floating crates.
 
-- Daily build: 2026-12-25
+- Daily build: 2026-12-31
+- Version: 1.1.0
 - 25 short bays plus an endless mode
 - Plain HTML5 canvas and JavaScript. No build step, no bundler, no external libraries, no CDN, no image files, and no audio files.
 - All art is drawn in code. All sound is synthesized with WebAudio.
@@ -28,6 +29,7 @@ The canvas uses a 1280 x 720 backing store and scales to fit the window at 16:9.
 | Restart current bay | Pause panel or crash panel | Pause panel or crash panel | R |
 | Menus | Click buttons and level tiles | Tap buttons and level tiles | Enter = start or continue; L = level select; E = endless when unlocked; Esc = back or resume |
 
+- If you switch tabs or another window takes focus, the run pauses by itself. Resume from the pause panel when you come back.
 - The game is fully playable with a mouse alone and fully playable with touch alone.
 - Thrust is applied in the direction of the pointer. Release to stop thrusting and drift.
 - The brake damps speed while held and drains brake charge. Charge recovers after a short delay when the brake is released.

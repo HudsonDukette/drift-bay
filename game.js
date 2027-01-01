@@ -627,7 +627,7 @@
     if (!raf) raf = root.requestAnimationFrame(frame);
   }
 
-  DB.version = "1.1.0";
+  DB.version = "1.1.1";
   DB.app = app;
   DB.getButtons = getButtons;
   DB.startLevel = startLevel;

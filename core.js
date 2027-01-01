@@ -23,7 +23,7 @@
   var MAX_SPEED = 102;
   var BRAKE_DECEL = 45;
   var BRAKE_DRAIN = 24;
-  var BRAKE_REGEN = 9;
+  var BRAKE_REGEN = 12;
   var BRAKE_DELAY = 0.3;
   var DEFAULT_BRAKE = 100;
   var DEFAULT_RING_RADIUS = 50;

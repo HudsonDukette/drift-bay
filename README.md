@@ -2,8 +2,8 @@
 
 A small zero-gravity cargo docking game for the browser. Pilot a cargo pod across an orbital bay, line up with the dock ring, and arrive under the speed limit without touching walls, girders, tanks, or floating crates.
 
-- Daily build: 2026-12-31
-- Version: 1.1.0
+- Daily build: 2027-01-01
+- Version: 1.1.1
 - 25 short bays plus an endless mode
 - Plain HTML5 canvas and JavaScript. No build step, no bundler, no external libraries, no CDN, no image files, and no audio files.
 - All art is drawn in code. All sound is synthesized with WebAudio.
